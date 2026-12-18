@@ -1,493 +1,193 @@
 <?php
-include("db_connecting.php");
+declare(strict_types=1);
 
-$insert_message = "";
-$alter_message = "";
-$drop_message = "";
-$status = "";
+require_once __DIR__ . '/db_connecting.php';
+require_once __DIR__ . '/includes/layout.php';
 
-$employes = [];
-$sql = "CALL GetEmploye()";
-$result = $conn->query($sql);
-if ($result) {
-    // پردازش نتایج اول
-    while ($row = $result->fetch_assoc()) {
-        $employes[] = $row;
-    }
-    // از next_result برای حرکت به کوئری بعدی استفاده کنید
-    while ($conn->next_result()) {;}  // پردازش باقی‌مانده نتایج
-}
+$message = '';
+$status = '';
 
-// بررسی ارسال فرم برای افزودن وسیله
-if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['action'])) {
-    if ($_POST['action'] == "add_sub") {
-        $datesub = $_POST['datesub'];
-        $type = $_POST['type'];
-        $model = $_POST['model'];
-        $empid = $_POST['empid'];
-        $des = $_POST['des'];
-
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
+    if (!verify_csrf()) {
+        $message = 'توکن امنیتی فرم نامعتبر است.';
+        $status = 'error';
+    } else {
+        $action = (string) $_POST['action'];
         try {
-            $stmt = $conn->prepare("CALL AddSub(?, ?, ?, ?, ?)");
-            $stmt->bind_param("sssss", $datesub,$type, $model, $empid, $des);
-            if ($stmt->execute()) {
-                $insert_message = "اطلاعات وسیله با موفقیت ذخیره شد.";
-                $status = "success";
-            } else {
-                throw new Exception("خطا در ذخیره اطلاعات: " . $conn->error);
-            }
-        } catch (Exception $e) {
-            $insert_message = $e->getMessage();
-            $status = "error";
-        }
-    } elseif ($_POST['action'] == "edit_sub") {
-        $id = $_POST['id'];
-        $datesub = $_POST['datesub'];
-        $type = $_POST['type'];
-        $model = $_POST['model'];
-        $empid = $_POST['empid'];
-        $des = $_POST['des'];
+            if ($action === 'add_sub') {
+                $datesub = trim((string) ($_POST['datesub'] ?? ''));
+                $type = trim((string) ($_POST['type'] ?? ''));
+                $model = trim((string) ($_POST['model'] ?? ''));
+                $empid = trim((string) ($_POST['empid'] ?? ''));
+                $des = trim((string) ($_POST['des'] ?? ''));
 
-        try {
-            $stmt = $conn->prepare("CALL EditSub(?, ?, ?, ?, ?, ?)");
-            $stmt->bind_param("isssss", $id ,$datesub, $type, $model, $empid, $des);
-            if ($stmt->execute()) {
-                $alter_message = "اطلاعات وسیله با موفقیت ویرایش شد.";
-                $status = "success";
-            } else {
-                throw new Exception("خطا در ویرایش اطلاعات: " . $conn->error);
-            }
-        } catch (Exception $e) {
-            $alter_message = $e->getMessage();
-            $status = "error";
-        }
-    } elseif ($_POST['action'] == "delete_sub") {
-        $id = intval($_POST['id']);
+                $stmt = $conn->prepare('CALL AddSub(?, ?, ?, ?, ?)');
+                $stmt->bind_param('sssss', $datesub, $type, $model, $empid, $des);
+                $stmt->execute();
+                $stmt->close();
+                drain_results($conn);
+                $message = 'خودرو / تجهیز با موفقیت ثبت شد.';
+                $status = 'success';
+            } elseif ($action === 'edit_sub') {
+                $id = (int) ($_POST['id'] ?? 0);
+                $datesub = trim((string) ($_POST['datesub'] ?? ''));
+                $type = trim((string) ($_POST['type'] ?? ''));
+                $model = trim((string) ($_POST['model'] ?? ''));
+                $empid = trim((string) ($_POST['empid'] ?? ''));
+                $des = trim((string) ($_POST['des'] ?? ''));
 
-        try {
-            $stmt = $conn->prepare("CALL DeleteSub(?)");
-            $stmt->bind_param("i", $id);
-            if ($stmt->execute()) {
-                $drop_message = "اطلاعات وسیله با موفقیت حذف شد.";
-                $status = "success";
-            } else {
-                throw new Exception("خطا در حذف اطلاعات: " . $conn->error);
+                $stmt = $conn->prepare('CALL EditSub(?, ?, ?, ?, ?, ?)');
+                $stmt->bind_param('isssss', $id, $datesub, $type, $model, $empid, $des);
+                $stmt->execute();
+                $stmt->close();
+                drain_results($conn);
+                $message = 'مشخصات خودرو / تجهیز با موفقیت ویرایش شد.';
+                $status = 'success';
+            } elseif ($action === 'delete_sub') {
+                $id = (int) ($_POST['id'] ?? 0);
+                $stmt = $conn->prepare('CALL DeleteSub(?)');
+                $stmt->bind_param('i', $id);
+                $stmt->execute();
+                $stmt->close();
+                drain_results($conn);
+                $message = 'خودرو / تجهیز با موفقیت حذف شد.';
+                $status = 'success';
             }
-        } catch (Exception $e) {
-            $drop_message = $e->getMessage();
-            $status = "error";
+        } catch (Throwable $ex) {
+            $message = 'خطا در عملیات: ' . $ex->getMessage();
+            $status = 'error';
         }
     }
 }
 
-$subs = [];
-$sql = "CALL GetSub()";
-$result = $conn->query($sql);
-if ($result) {
-    // پردازش نتایج اول
-    while ($row = $result->fetch_assoc()) {
-        $subs[] = $row;
-    }
-    // از next_result برای حرکت به کوئری بعدی استفاده کنید
-    while ($conn->next_result()) {;}  // پردازش باقی‌مانده نتایج
-}
-
-
+$employees = fetch_proc($conn, 'CALL GetEmploye()');
+$vehicles = fetch_proc($conn, 'CALL GetSub()');
 $conn->close();
+
+render_page_start('ثبت خودرو و تجهیزات', 'sub_equ');
 ?>
+<div class="page-header">
+  <div>
+    <h1>مدیریت خودروها و تجهیزات</h1>
+    <p>ثبت ناوگان پارکینگ، نوع وسیله، مدل، کارمند ثبت‌کننده و وضعیت فنی</p>
+  </div>
+</div>
 
-<!DOCTYPE html>
-<html lang="fa">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>اطلاعات وسیله</title>
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-            font-family: 'Arial', sans-serif;
-            direction: rtl;
-        }
-    
-        body {
-            background: conic-gradient(
-                from 240deg at 50% 50%,
-                #00ffc3,
-                #00fad9,
-                #00f4f0,
-                #00eeff,
-                #00e6ff,
-                #00dcff,
-                #00d2ff,
-                #00c5ff,
-                #00b8ff,
-                #6da8ff,
-                #9f97ff,
-                #c285ff
-              );
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            min-height: 100vh;
-        }
-    
-        .container {
-            background-color: white;
-            border-radius: 12px;
-            padding: 20px;
-            box-shadow: 0 8px 15px rgba(0, 0, 0, 0.1);
-            max-width: 900px;
-            width: 100%;
-        }
-    
-        
-        @keyframes fadeIn {
-            from { opacity: 0; transform: translateY(10px); }
-            to { opacity: 1; transform: translateY(0); }
-        }
-    
-    
-        input[type="text"], input[type="number"], input[type="date"], select {
-            width: 100%;
-            padding: 10px;
-            margin: 10px 0;
-            border: 1px solid #ddd;
-            border-radius: 8px;
-            font-size: 14px;
-        }
-        
-        input[type="currency"],select {
-            width: 80%;
-            padding: 10px;
-            margin: 10px 0;
-            border: 1px solid #ddd;
-            border-radius: 8px;
-            font-size: 14px;
-            margin-left: 25px;
-        }
+<?php render_flash($message, $status); ?>
 
-        button {
-            padding: 10px 20px;
-            border: none;
-            border-radius: 8px;
-            background: #333;
-            color: white;
-            cursor: pointer;
-            transition: background 0.3s;
-            margin-top: 15px;
-            margin-bottom: 10px;
-        }
-    
-        button:hover {
-            background: #676768;
-        }
-
-        table {
-            width: 100%;
-            border-collapse: collapse;
-        }
-
-        table, th, td {
-            border: 1px solid #ddd;
-        }
-
-        th, td {
-            text-align: center;
-            padding: 8px;
-        }
-
-        th {
-            background-color: #f4f4f4;
-        }
-    
-        .footer {
-            position: fixed;
-            bottom: 10px;
-            right: 10px;
-            font-size: 12px;
-            color: #777;
-            font-style: italic;
-        }
-
-        .icon-btn {
-            background: none;
-            border: none;
-            cursor: pointer;
-            color: #333;
-        }
-
-        .icon-btn i {
-            font-size: 18px;
-        }
-
-        .icon-btn i:hover {
-            color: #555;
-        }
-
-        .alert {
-            margin: 10px 0;
-            padding: 10px 20px;
-            border-radius: 8px;
-            font-size: 14px;
-            text-align: center;
-        }
-
-        .alert-success {
-            background-color: #d4edda;
-            color: #155724;
-            border: 1px solid #c3e6cb;
-        }
-
-        .alert-danger {
-            background-color: #f8d7da;
-            color: #721c24;
-            border: 1px solid #f5c6cb;
-        }
-
-        .alert-close {
-            float: right;
-            font-size: 20px;
-            line-height: 20px;
-            cursor: pointer;
-            color: inherit;
-        }
-
-        .modal {
-            display: none;
-            position: fixed;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-            background-color: white;
-            padding: 20px;
-            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
-            z-index: 1000;
-            border-radius: 8px;
-        }
-
-        .modal.active {
-            display: block;
-        }
-
-        .modal-overlay {
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            background: rgba(0, 0, 0, 0.5);
-            z-index: 999;
-            display: none;
-        }
-
-        .modal-overlay.active {
-            display: block;
-        }
-
-        .home-button {
-            position: fixed;
-            top: 20px;
-            left: 20px;
-            width: 60px;
-            height: 60px;
-            background-color:rgb(97, 255, 110);
-            border-radius: 50%;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.2);
-            cursor: pointer;
-            transition: transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out;
-        }
-
-        .home-button i {
-            color: #fff;
-            font-size: 24px;
-            transition: transform 0.2s ease-in-out;
-        }
-
-        .home-button:hover {
-            transform: scale(1.1);
-            box-shadow: 0 10px 25px rgba(82, 185, 13, 0.5);
-        }
-
-        .home-button:hover i {
-            transform: rotate(20deg) scale(1.1);
-        }
-
-    </style>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
-</head>
-<body>
-
-    <a href="http://127.0.0.1/reza/main.html?open=true" class="home-button" title="Home">
-        <i class="fas fa-home"></i>
-    </a>
-
-
-    <div class="container">
-        <!-- نمایش پیام‌ها -->
-        <?php if (!empty($insert_message)): ?>
-            <div class="alert <?php echo $status === 'success' ? 'alert-success' : 'alert-danger'; ?>">
-                <span class="alert-close" onclick="this.parentElement.style.display='none';">&times;</span>
-                <?php echo $insert_message; ?>
-            </div>
-        <?php endif; ?>
-
-        <?php if (!empty($alter_message)): ?>
-            <div class="alert <?php echo $status === 'success' ? 'alert-success' : 'alert-danger'; ?>">
-                <span class="alert-close" onclick="this.parentElement.style.display='none';">&times;</span>
-                <?php echo $alter_message; ?>
-            </div>
-        <?php endif; ?>
-
-        <?php if (!empty($drop_message)): ?>
-            <div class="alert <?php echo $status === 'success' ? 'alert-success' : 'alert-danger'; ?>">
-                <span class="alert-close" onclick="this.parentElement.style.display='none';">&times;</span>
-                <?php echo $drop_message; ?>
-            </div>
-        <?php endif; ?>
-
-        <!-- فرم اطلاعات وسیله -->
-        <h2>اطلاعات وسیله</h2>
-        <form method="POST" action="">
-            <input type="hidden" name="action" value="add_sub">
-            <label for="datesub" class="form-label">تاریخ ثبت</label>
-            <input type="Date" name="datesub" placeholder="تاریخ ثبت" required />
-
-            <select name="type" id="type"  required>
-                <option value="" disabled selected>نوع</option>
-                <option value="سواری">سواری</option>
-                <option value="وانت">وانت</option>
-                <option value="ماشین ابزار">ماشین ابزار</option>
-                <option value="موتور">موتور</option>
-            </select>
-
-            <input type="text" name="model" placeholder="مدل" required />
-            
-            <select name="empid" required>
-                <option value="" disabled selected> انتخاب کارمند</option>
-                <?php foreach ($employes as $employe): ?>
-                    <option value="<?php echo $employe['EMP_ID']; ?>">
-                        <?php echo  " - شناسه: " . $employe['EMP_ID'] . " - موقعیت: " . $employe['position'] . " (حقوق: " . $employe['salary'] . ")". " - تاریخ استخدام: ". $employe['datehir']; ?>
-                    </option>
-                <?php endforeach; ?>
-            </select>
-
-            <textarea style=" resize: none" id="des" name="des" rows="4" cols="126" placeholder="  توضیحات  " required></textarea>
-
-            <button type="submit">ثبت</button>
-        </form>
-
-        <!-- جدول اطلاعات وسیله -->
-        <h3>داده‌های وسیله</h3>
-        <?php if (count($subs) > 0): ?>   
-            <table>
-                <thead>
-                    <tr>
-                        <th>شناسه</th>
-                        <th>تاریخ ثبت</th>
-                        <th>نوع</th>
-                        <th>مدل</th>
-                        <th>شناسه کارمند</th>
-                        <th>اطلاعات کارمند</th>
-                        <th>توضیحات</th>
-                        <th>عملیات</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php foreach ($subs as $sub): ?>
-                        <tr>
-                            <td><?php echo $sub['sub_ID']; ?></td>
-                            <td><?php echo htmlspecialchars($sub['datesub']); ?></td>
-                            <td><?php echo htmlspecialchars($sub['type']); ?></td>
-                            <td><?php echo htmlspecialchars($sub['model']); ?></td>
-                            <td><?php echo htmlspecialchars($sub['empid']); ?></td>
-                            <td><?php echo " موقعیت : " .$sub['position'] . "- حقوق : " . $sub['salary']."- تاریخ استخدام : " . " (" . $sub['datehir'] .")"; ?></td>
-                            <td><?php echo htmlspecialchars($sub['des']); ?></td>
-                            <td style="display: flex; align-items: center; justify-content: center;">
-                                <div>
-                                <button class="icon-btn" onclick="openEditModal(<?php echo htmlspecialchars(json_encode($sub)); ?>)">
-                                    <i class="fas fa-edit"></i>
-                                </button>
-                                </div>
-                                <div>
-                                <form method="POST" action="">
-                                    <input type="hidden" name="action" value="delete_sub">
-                                    <input type="hidden" name="id" value="<?php echo $sub['sub_ID']; ?>">
-                                    <button class="icon-btn" onclick="return confirm('آیا مطمئن هستید؟')">
-                                        <i class="fas fa-trash-alt"></i>
-                                    </button>
-                                </form>
-                                </div>
-                            </td>
-                        </tr>
-                    <?php endforeach; ?>        
-                </tbody>
-            </table>
-        <?php else: ?>
-            <div class="alert alert-danger">هیچ داده‌ای موجود نیست.</div>
-        <?php endif; ?>    
+<div class="card-panel">
+  <div class="card-panel-header"><h2>افزودن خودرو / تجهیز جدید</h2></div>
+  <form method="POST" action="">
+    <?php echo csrf_field(); ?>
+    <input type="hidden" name="action" value="add_sub">
+    <div class="row g-3">
+      <div class="col-md-2"><label class="form-label">تاریخ ثبت</label><input type="date" class="form-control" name="datesub" value="<?php echo date('Y-m-d'); ?>" required></div>
+      <div class="col-md-2"><label class="form-label">نوع وسیله</label><input type="text" class="form-control" name="type" placeholder="سواری / وانت / کامیون" required></div>
+      <div class="col-md-2"><label class="form-label">مدل</label><input type="text" class="form-control" name="model" placeholder="مثلاً دنا پلاس" required></div>
+      <div class="col-md-3">
+        <label class="form-label">کارمند ثبت‌کننده</label>
+        <select class="form-select" name="empid" required>
+          <option value="">انتخاب کنید...</option>
+          <?php foreach ($employees as $emp): ?>
+            <option value="<?php echo e($emp['EMP_ID']); ?>"><?php echo e($emp['EMP_ID'] . ' — ' . $emp['position']); ?></option>
+          <?php endforeach; ?>
+        </select>
+      </div>
+      <div class="col-md-3"><label class="form-label">توضیحات فنی</label><input type="text" class="form-control" name="des" required></div>
     </div>
+    <button type="submit" class="btn btn-primary mt-3"><i class="fa-solid fa-plus me-1"></i> ثبت خودرو</button>
+  </form>
+</div>
 
-    <!-- فرم پاپ‌آپ ویرایش -->
-    <div class="modal-overlay" id="modal-overlay"></div>
-    <div class="modal" id="edit-modal">
-        <h2>ویرایش وسیله</h2>
-        <form method="POST" action="">
-            <input type="hidden" name="action" value="edit_sub">
-            <input type="hidden" name="id" id="edit-id">
-            <input type="Date" name="datesub" id="edit-datesub" placeholder="تاریخ ثبت" required />
+<div class="card-panel">
+  <div class="card-panel-header">
+    <h2>فهرست خودروها و تجهیزات (<?php echo count($vehicles); ?>)</h2>
+    <input id="subSearch" class="form-control form-control-sm" style="max-width:260px" placeholder="جستجو در ناوگان..." oninput="filterTable('subSearch','subTable')">
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0" id="subTable">
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>تاریخ ثبت</th>
+          <th>نوع</th>
+          <th>مدل</th>
+          <th>کد کارمند</th>
+          <th>سمت ثبت‌کننده</th>
+          <th>توضیحات</th>
+          <th class="text-center">عملیات</th>
+        </tr>
+      </thead>
+      <tbody>
+      <?php if (count($vehicles) > 0): ?>
+        <?php foreach ($vehicles as $v): ?>
+          <tr>
+            <td class="fw-semibold">#<?php echo e($v['sub_ID']); ?></td>
+            <td><?php echo e($v['datesub']); ?></td>
+            <td><span class="badge text-bg-light border"><?php echo e($v['type']); ?></span></td>
+            <td class="fw-semibold"><?php echo e($v['model']); ?></td>
+            <td dir="ltr" class="text-end"><?php echo e($v['empid']); ?></td>
+            <td><?php echo e($v['position']); ?></td>
+            <td class="text-muted"><?php echo e($v['des']); ?></td>
+            <td class="text-center text-nowrap">
+              <button type="button" class="icon-btn edit-btn me-1" data-record="<?php echo e(json_encode($v, JSON_UNESCAPED_UNICODE)); ?>" onclick="openEditModal(JSON.parse(this.dataset.record))">
+                <i class="fa-solid fa-pen"></i>
+              </button>
+              <form method="POST" action="" class="d-inline">
+                <?php echo csrf_field(); ?>
+                <input type="hidden" name="action" value="delete_sub">
+                <input type="hidden" name="id" value="<?php echo e($v['sub_ID']); ?>">
+                <button type="submit" class="icon-btn delete-btn" onclick="return confirm('آیا از حذف این خودرو مطمئن هستید؟')">
+                  <i class="fa-solid fa-trash"></i>
+                </button>
+              </form>
+            </td>
+          </tr>
+        <?php endforeach; ?>
+      <?php else: ?>
+        <tr><td colspan="8" class="text-center text-muted py-4">هیچ خودرویی ثبت نشده است.</td></tr>
+      <?php endif; ?>
+      </tbody>
+    </table>
+  </div>
+</div>
 
-            <select name="type" id="edit-type"  required>
-                <option value="" disabled selected>نوع</option>
-                <option value="سواری">سواری</option>
-                <option value="وانت">وانت</option>
-                <option value="ماشین ابزار">ماشین ابزار</option>
-                <option value="موتور">موتور</option>
-            </select>
-
-            <input type="text" name="model" id="edit-model" placeholder="مدل" required />
-
-            <select name="empid" id="edit-empid" required>
-                <option value="" disabled selected> انتخاب کارمند</option>
-                <?php foreach ($employes as $employe): ?>
-                    <option value="<?php echo $employe['EMP_ID']; ?>">
-                        <?php echo  " - شناسه: " . $employe['EMP_ID'] . " - موقعیت: " . $employe['position'] . " (حقوق: " . $employe['salary'] . ")". " - تاریخ استخدام: ". $employe['datehir']; ?>
-                    </option>
-                <?php endforeach; ?>
-            </select>
-
-            <textarea style=" resize: none" id="edit-des" name="des" rows="4" cols="126" placeholder="  توضیحات  " required></textarea>
-
-            <button type="submit">ذخیره تغییرات</button>
-            <button type="button" onclick="closeEditModal()">لغو</button>
-        </form>
+<div class="modal-overlay" id="modal-overlay" onclick="closeEditModal()"></div>
+<div class="custom-modal" id="edit-modal">
+  <h5 class="fw-bold mb-3">ویرایش خودرو / تجهیز</h5>
+  <form method="POST" action="">
+    <?php echo csrf_field(); ?>
+    <input type="hidden" name="action" value="edit_sub">
+    <input type="hidden" name="id" id="edit-id">
+    <div class="mb-2"><label class="form-label">تاریخ ثبت</label><input type="date" class="form-control" id="edit-datesub" name="datesub" required></div>
+    <div class="mb-2"><label class="form-label">نوع</label><input type="text" class="form-control" id="edit-type" name="type" required></div>
+    <div class="mb-2"><label class="form-label">مدل</label><input type="text" class="form-control" id="edit-model" name="model" required></div>
+    <div class="mb-2">
+      <label class="form-label">کارمند ثبت‌کننده</label>
+      <select class="form-select" id="edit-empid" name="empid" required>
+        <?php foreach ($employees as $emp): ?>
+          <option value="<?php echo e($emp['EMP_ID']); ?>"><?php echo e($emp['EMP_ID'] . ' — ' . $emp['position']); ?></option>
+        <?php endforeach; ?>
+      </select>
     </div>
+    <div class="mb-3"><label class="form-label">توضیحات</label><input type="text" class="form-control" id="edit-des" name="des" required></div>
+    <div class="d-flex gap-2 justify-content-end">
+      <button type="button" class="btn btn-light" onclick="closeEditModal()">لغو</button>
+      <button type="submit" class="btn btn-primary">ذخیره تغییرات</button>
+    </div>
+  </form>
+</div>
 
-    <div class="footer">درست شده توسط eheano-0 برای درس پایگاه داده</div>
-
-    <script>
-        function openEditModal(sub) {
-            document.getElementById('edit-id').value = sub.sub_ID;
-            document.getElementById('edit-datesub').value = sub.datesub;
-            document.getElementById('edit-type').value = sub.type;
-            document.getElementById('edit-model').value = sub.model;
-            document.getElementById('edit-empid').value = sub.empid;
-            document.getElementById('edit-des').value = sub.des;
-
-            document.getElementById('edit-modal').classList.add('active');
-            document.getElementById('modal-overlay').classList.add('active');
-        }
-
-        function closeEditModal() {
-            document.getElementById('edit-modal').classList.remove('active');
-            document.getElementById('modal-overlay').classList.remove('active');
-        }
-
-    </script>
-    
-</body>
-</html>
+<script>
+function openEditModal(v) {
+  document.getElementById('edit-id').value = v.sub_ID ?? '';
+  document.getElementById('edit-datesub').value = v.datesub || '';
+  document.getElementById('edit-type').value = v.type || '';
+  document.getElementById('edit-model').value = v.model || '';
+  document.getElementById('edit-empid').value = v.empid || '';
+  document.getElementById('edit-des').value = v.des || '';
+  document.getElementById('edit-modal').classList.add('active');
+  document.getElementById('modal-overlay').classList.add('active');
+}
+</script>
+<?php render_page_end(); ?>

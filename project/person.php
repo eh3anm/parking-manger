@@ -1,455 +1,196 @@
 <?php
-include("db_connecting.php");
+declare(strict_types=1);
 
-$insert_message = "";
-$alter_message = "";
-$drop_message = "";
-$status = "";
+require_once __DIR__ . '/db_connecting.php';
+require_once __DIR__ . '/includes/layout.php';
 
-// بررسی ارسال فرم برای افزودن انباری
-if ($_SERVER["REQUEST_METHOD"] == "POST" && isset($_POST['action'])) {
-    if ($_POST['action'] == "add_person") {
-        $id = $_POST['id'];
-        $first_name = $_POST['first_name'];
-        $last_name = $_POST['last_name'];
-        $name_father = $_POST['name_father'];
-        $gender = $_POST['gender'];
-        $phone = $_POST['phone'];
-        $email = $_POST['email'];
+$message = '';
+$status = '';
 
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
+    if (!verify_csrf()) {
+        $message = 'توکن امنیتی فرم نامعتبر است.';
+        $status = 'error';
+    } else {
+        $action = (string) $_POST['action'];
         try {
-            $stmt = $conn->prepare("CALL AddPerson(?, ?, ?, ?, ?, ?, ?)");
-            $stmt->bind_param("sssssss", $id, $first_name, $last_name, $name_father, $gender, $phone, $email);
-            $stmt->execute();
-            $insert_message = "اطلاعات شخص با موفقیت ذخیره شد.";
-            $status = "success";
-        } catch (Exception $e) {
-            $insert_message = "خطا در ذخیره اطلاعات: " . $e->getMessage();
-            $status = "error";
-        }
-    } elseif ($_POST['action'] == "edit_person") {
-        $id = $_POST['id'];
-        $first_name = $_POST['first_name'];
-        $last_name = $_POST['last_name'];
-        $name_father = $_POST['name_father'];
-        $gender = $_POST['gender'];
-        $phone = $_POST['phone'];
-        $email = $_POST['email'];
+            if ($action === 'add_person') {
+                $id = trim((string) ($_POST['id'] ?? ''));
+                $first = trim((string) ($_POST['first_name'] ?? ''));
+                $last = trim((string) ($_POST['last_name'] ?? ''));
+                $father = trim((string) ($_POST['name_father'] ?? ''));
+                $gender = trim((string) ($_POST['gender'] ?? ''));
+                $phone = trim((string) ($_POST['phone'] ?? ''));
+                $email = trim((string) ($_POST['email'] ?? ''));
 
-        try {
-            $stmt = $conn->prepare("CALL EditPerson(?, ?, ?, ?, ?, ?, ?)");
-            $stmt->bind_param("sssssss", $id, $first_name, $last_name, $name_father, $gender, $phone, $email);
-            $stmt->execute();
-            $alter_message = "اطلاعات شخص با موفقیت ویرایش شد.";
-            $status = "success";
-        } catch (Exception $e) {
-            $alter_message = "خطا در ویرایش اطلاعات: " . $e->getMessage();
-            $status = "error";
-        }
-    } elseif ($_POST['action'] == "delete_person") {
-        $id = strval($_POST['id']);
+                $stmt = $conn->prepare('CALL AddPerson(?, ?, ?, ?, ?, ?, ?)');
+                $stmt->bind_param('sssssss', $id, $first, $last, $father, $gender, $phone, $email);
+                $stmt->execute();
+                $stmt->close();
+                drain_results($conn);
+                $message = 'شخص جدید با موفقیت ثبت شد.';
+                $status = 'success';
+            } elseif ($action === 'edit_person') {
+                $id = trim((string) ($_POST['id'] ?? ''));
+                $first = trim((string) ($_POST['first_name'] ?? ''));
+                $last = trim((string) ($_POST['last_name'] ?? ''));
+                $father = trim((string) ($_POST['name_father'] ?? ''));
+                $gender = trim((string) ($_POST['gender'] ?? ''));
+                $phone = trim((string) ($_POST['phone'] ?? ''));
+                $email = trim((string) ($_POST['email'] ?? ''));
 
-        try {
-            $stmt = $conn->prepare("CALL DeletePerson(?)");
-            $stmt->bind_param("s", $id);
-            $stmt->execute();
-            $drop_message = "اطلاعات شخص با موفقیت حذف شد.";
-            $status = "success";
-        } catch (Exception $e) {
-            $drop_message = "خطا در حذف اطلاعات: " . $e->getMessage();
-            $status = "error";
+                $stmt = $conn->prepare('CALL EditPerson(?, ?, ?, ?, ?, ?, ?)');
+                $stmt->bind_param('sssssss', $id, $first, $last, $father, $gender, $phone, $email);
+                $stmt->execute();
+                $stmt->close();
+                drain_results($conn);
+                $message = 'اطلاعات شخص با موفقیت ویرایش شد.';
+                $status = 'success';
+            } elseif ($action === 'delete_person') {
+                $id = trim((string) ($_POST['id'] ?? ''));
+                $stmt = $conn->prepare('CALL DeletePerson(?)');
+                $stmt->bind_param('s', $id);
+                $stmt->execute();
+                $stmt->close();
+                drain_results($conn);
+                $message = 'شخص با موفقیت حذف شد.';
+                $status = 'success';
+            }
+        } catch (Throwable $ex) {
+            $message = 'خطا در عملیات: ' . $ex->getMessage();
+            $status = 'error';
         }
     }
 }
 
-// دریافت اطلاعات شخص برای نمایش
-$persons = [];
-$sql = "CALL GetPerson()"; // فراخوانی پروسیجر
-$result = $conn->query($sql);
-if ($result->num_rows > 0) {
-    while ($row = $result->fetch_assoc()) {
-        $persons[] = $row;
-    }
-}
-
+$persons = fetch_proc($conn, 'CALL GetPerson()');
 $conn->close();
+
+render_page_start('مدیریت اشخاص', 'person');
 ?>
+<div class="page-header">
+  <div>
+    <h1>مدیریت اشخاص</h1>
+    <p>ثبت مشخصات هویتی پایه برای کارمندان و رانندگان</p>
+  </div>
+</div>
 
-<!DOCTYPE html>
-<html lang="fa">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>اطلاعات شخص</title>
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-            font-family: 'Arial', sans-serif;
-            direction: rtl;
-        }
-    
-        body {
-            background: conic-gradient(
-                from 240deg at 50% 50%,
-                #00ffc3,
-                #00fad9,
-                #00f4f0,
-                #00eeff,
-                #00e6ff,
-                #00dcff,
-                #00d2ff,
-                #00c5ff,
-                #00b8ff,
-                #6da8ff,
-                #9f97ff,
-                #c285ff
-              );
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            min-height: 100vh;
-        }
-    
-        .container {
-            background-color: white;
-            border-radius: 12px;
-            padding: 20px;
-            box-shadow: 0 8px 15px rgba(0, 0, 0, 0.1);
-            max-width: 900px;
-            width: 100%;
-        }
-    
-        
-        @keyframes fadeIn {
-            from { opacity: 0; transform: translateY(10px); }
-            to { opacity: 1; transform: translateY(0); }
-        }
-    
-    
-        input[type="text"], input[type="number"], input[type="date"], input[type="email"], select {
-            width: 100%;
-            padding: 10px;
-            margin: 10px 0;
-            border: 1px solid #ddd;
-            border-radius: 8px;
-            font-size: 14px;
-        }
-        
-        input[type="currency"],select {
-            width: 80%;
-            padding: 10px;
-            margin: 10px 0;
-            border: 1px solid #ddd;
-            border-radius: 8px;
-            font-size: 14px;
-            margin-left: 25px;
-        }
+<?php render_flash($message, $status); ?>
 
-        button {
-            padding: 10px 20px;
-            border: none;
-            border-radius: 8px;
-            background: #333;
-            color: white;
-            cursor: pointer;
-            transition: background 0.3s;
-            margin-top: 15px;
-            margin-bottom: 10px;
-        }
-    
-        button:hover {
-            background: #676768;
-        }
-
-        table {
-            width: 100%;
-            border-collapse: collapse;
-        }
-
-        table, th, td {
-            border: 1px solid #ddd;
-        }
-
-        th, td {
-            text-align: center;
-            padding: 8px;
-        }
-
-        th {
-            background-color: #f4f4f4;
-        }
-    
-        .footer {
-            position: fixed;
-            bottom: 10px;
-            right: 10px;
-            font-size: 12px;
-            color: #777;
-            font-style: italic;
-        }
-
-        .icon-btn {
-            background: none;
-            border: none;
-            cursor: pointer;
-            color: #333;
-        }
-
-        .icon-btn i {
-            font-size: 18px;
-        }
-
-        .icon-btn i:hover {
-            color: #555;
-        }
-
-        .alert {
-            margin: 10px 0;
-            padding: 10px 20px;
-            border-radius: 8px;
-            font-size: 14px;
-            text-align: center;
-        }
-
-        .alert-success {
-            background-color: #d4edda;
-            color: #155724;
-            border: 1px solid #c3e6cb;
-        }
-
-        .alert-danger {
-            background-color: #f8d7da;
-            color: #721c24;
-            border: 1px solid #f5c6cb;
-        }
-
-        .alert-close {
-            float: right;
-            font-size: 20px;
-            line-height: 20px;
-            cursor: pointer;
-            color: inherit;
-        }
-
-        .modal {
-            display: none;
-            position: fixed;
-            top: 50%;
-            left: 50%;
-            transform: translate(-50%, -50%);
-            background-color: white;
-            padding: 20px;
-            box-shadow: 0 4px 8px rgba(0, 0, 0, 0.2);
-            z-index: 1000;
-            border-radius: 8px;
-        }
-
-        .modal.active {
-            display: block;
-        }
-
-        .modal-overlay {
-            position: fixed;
-            top: 0;
-            left: 0;
-            width: 100%;
-            height: 100%;
-            background: rgba(0, 0, 0, 0.5);
-            z-index: 999;
-            display: none;
-        }
-
-        .modal-overlay.active {
-            display: block;
-        }
-
-
-
-        .home-button {
-            position: fixed;
-            top: 20px;
-            left: 20px;
-            width: 60px;
-            height: 60px;
-            background-color:rgb(97, 255, 110);
-            border-radius: 50%;
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            box-shadow: 0 5px 15px rgba(0, 0, 0, 0.2);
-            cursor: pointer;
-            transition: transform 0.2s ease-in-out, box-shadow 0.2s ease-in-out;
-        }
-
-        .home-button i {
-            color: #fff;
-            font-size: 24px;
-            transition: transform 0.2s ease-in-out;
-        }
-
-        .home-button:hover {
-            transform: scale(1.1);
-            box-shadow: 0 10px 25px rgba(82, 185, 13, 0.5);
-        }
-
-        .home-button:hover i {
-            transform: rotate(20deg) scale(1.1);
-        }
-
-    </style>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
-</head>
-<body>
-
-    <a href="http://127.0.0.1/reza/main.html?open=true" class="home-button" title="Home">
-        <i class="fas fa-home"></i>
-    </a>
-
-
-
-
-    <div class="container">
-        <!-- نمایش پیام‌ها -->
-        <?php if (!empty($insert_message)): ?>
-            <div class="alert <?php echo $status === 'success' ? 'alert-success' : 'alert-danger'; ?>">
-                <span class="alert-close" onclick="this.parentElement.style.display='none';">&times;</span>
-                <?php echo $insert_message; ?>
-            </div>
-        <?php endif; ?>
-
-        <?php if (!empty($alter_message)): ?>
-            <div class="alert <?php echo $status === 'success' ? 'alert-success' : 'alert-danger'; ?>">
-                <span class="alert-close" onclick="this.parentElement.style.display='none';">&times;</span>
-                <?php echo $alter_message; ?>
-            </div>
-        <?php endif; ?>
-
-        <?php if (!empty($drop_message)): ?>
-            <div class="alert <?php echo $status === 'success' ? 'alert-success' : 'alert-danger'; ?>">
-                <span class="alert-close" onclick="this.parentElement.style.display='none';">&times;</span>
-                <?php echo $drop_message; ?>
-            </div>
-        <?php endif; ?>
-
-
-
-
-        <!-- فرم اطلاعات شخص -->
-        <h2>اطلاعات شخص</h2>
-        <form method="POST" action="">
-            <input type="hidden" name="action" value="add_person">
-            <input type="text" name="id" placeholder="کد ملی (10 رقمی)" required pattern="^\d{10}$" title="لطفاً فقط یک عدد 10 رقمی وارد کنید">
-            <input type="text" name="first_name" placeholder="نام" required >
-            <input type="text" name="last_name" placeholder="نام خانوادگی" required >
-            <input type="text" name="name_father" placeholder="نام پدر" required >
-            <select name="gender" id="gender" required>
-                <option value="" disabled selected>انتخاب جنسیت</option>
-                <option value="مرد">مرد</option>
-                <option value="زن">زن</option>
-            </select>
-            <input type="text" name="phone" id="phone" placeholder="شماره تماس (...09)" required pattern="09[0-9]{9}" title="شماره تلفن باید با 09 شروع و شامل 11 رقم باشد">
-            <input type="email" name="email" id="email" placeholder=" ایمیل معتبر وارد کنید (---.---@---)" required pattern="^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$" title="ایمیل معتبر باشد(---@---.---)">
-            <button type="submit">ثبت شخص</button>
-        </form>
-        
-        <!-- جدول اطلاعات شخص-->
-        <h3>داده‌های شخص</h3>
-        <?php if (count($persons) > 0): ?>
-            <table>
-                <thead>
-                    <tr>
-                        <th>کدملی</th>
-                        <th>نام</th>
-                        <th>نام خانوادگی</th>
-                        <th>نام پدر</th>
-                        <th>جنسیت</th>
-                        <th>شماره تماس</th>
-                        <th>ایمیل</th>
-                        <th>عملیات</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <?php foreach ($persons as $person): ?>
-                        <tr>
-                            <td><?php echo htmlspecialchars($person['person_id']); ?></td>
-                            <td><?php echo htmlspecialchars($person['first_name']); ?></td>
-                            <td><?php echo htmlspecialchars($person['last_name']); ?></td>
-                            <td><?php echo htmlspecialchars($person['name_father']); ?></td>
-                            <td><?php echo htmlspecialchars($person['gender']); ?></td>
-                            <td><?php echo htmlspecialchars($person['phone']); ?></td>
-                            <td><?php echo htmlspecialchars($person['email']); ?></td>
-                            <td Style="display: flex; align-items: center; justify-content: center;">
-                                <div>
-                                    <button class="icon-btn" title="ویرایش" onclick="openEditModal(<?php echo htmlspecialchars(json_encode($person)); ?>)">
-                                        <i class="fas fa-edit"></i>
-                                    </button>
-                                </div>
-                                <div>
-                                <form method="POST" action="">
-                                    <input type="hidden" name="action" value="delete_person">
-                                    <input type="hidden" name="id" value="<?php echo $person['person_id']; ?>">
-                                    <button class="icon-btn" title="حذف" onclick="return confirm('آیا مطمئن هستید؟')">
-                                        <i class="fas fa-trash-alt"></i>
-                                    </button>
-                                </form>
-                                </div>
-                            </td>
-                        </tr>
-                    <?php endforeach; ?>
-                </tbody>
-            </table>
-        <?php else: ?>
-            <div class="alert alert-danger">هیچ داده‌ای موجود نیست.</div>
-        <?php endif; ?>
+<div class="card-panel">
+  <div class="card-panel-header"><h2>افزودن شخص جدید</h2></div>
+  <form method="POST" action="">
+    <?php echo csrf_field(); ?>
+    <input type="hidden" name="action" value="add_person">
+    <div class="row g-3">
+      <div class="col-md-3"><label class="form-label">کد ملی</label><input type="text" class="form-control" name="id" maxlength="10" required></div>
+      <div class="col-md-3"><label class="form-label">نام</label><input type="text" class="form-control" name="first_name" required></div>
+      <div class="col-md-3"><label class="form-label">نام خانوادگی</label><input type="text" class="form-control" name="last_name" required></div>
+      <div class="col-md-3"><label class="form-label">نام پدر</label><input type="text" class="form-control" name="name_father" required></div>
+      <div class="col-md-3">
+        <label class="form-label">جنسیت</label>
+        <select class="form-select" name="gender" required>
+          <option value="مرد">مرد</option>
+          <option value="زن">زن</option>
+        </select>
+      </div>
+      <div class="col-md-4"><label class="form-label">شماره تماس</label><input type="text" class="form-control" name="phone" maxlength="11" placeholder="09123456789" required></div>
+      <div class="col-md-5"><label class="form-label">ایمیل</label><input type="email" class="form-control" name="email" required></div>
     </div>
+    <button type="submit" class="btn btn-primary mt-3"><i class="fa-solid fa-plus me-1"></i> ثبت شخص</button>
+  </form>
+</div>
 
-    <!-- فرم پاپ‌آپ ویرایش -->
-    <div class="modal-overlay" id="modal-overlay"></div>
-    <div class="modal" id="edit-modal">
-        <h2>ویرایش شخص</h2>
-        <form method="POST" action="">
-            <input type="hidden" name="action" value="edit_person">
-            <input type="text" name="id" id="edit-id" placeholder="کد ملی" required readonly>
-            <input type="text" name="first_name" id="edit-first_name" placeholder="نام" required >
-            <input type="text" name="last_name" id="edit-last_name" placeholder="نام خانوادگی" required >
-            <input type="text" name="name_father" id="edit-name_father" placeholder="نام پدر" required >
-            <select name="gender" id="edit-gender" required>
-                <option value="" disabled selected>انتخاب جنسیت</option>
-                <option value="مرد">مرد</option>
-                <option value="زن">زن</option>
-            </select>
-            <input type="text" name="phone" id="edit-phone" placeholder="شماره تماس (...09)" required pattern="09[0-9]{9}" title="شماره تلفن باید با 09 شروع و شامل 11 رقم باشد">
-            <input type="email" name="email" id="edit-email" placeholder="ایمیل معتبر وارد کنید" required pattern="^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$" title="ایمیل معتبر باشد(---@---.---)">
-            <button type="submit">ذخیره تغییرات</button>
-            <button type="button" onclick="closeEditModal()">لغو</button>
-        </form>
+<div class="card-panel">
+  <div class="card-panel-header">
+    <h2>فهرست اشخاص (<?php echo count($persons); ?>)</h2>
+    <input id="personSearch" class="form-control form-control-sm" style="max-width:260px" placeholder="جستجو در اشخاص..." oninput="filterTable('personSearch','personTable')">
+  </div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0" id="personTable">
+      <thead>
+        <tr>
+          <th>کد ملی</th>
+          <th>نام</th>
+          <th>نام خانوادگی</th>
+          <th>نام پدر</th>
+          <th>جنسیت</th>
+          <th>شماره تماس</th>
+          <th>ایمیل</th>
+          <th class="text-center">عملیات</th>
+        </tr>
+      </thead>
+      <tbody>
+      <?php if (count($persons) > 0): ?>
+        <?php foreach ($persons as $p): ?>
+          <tr>
+            <td dir="ltr" class="text-end fw-semibold"><?php echo e($p['person_id']); ?></td>
+            <td><?php echo e($p['first_name']); ?></td>
+            <td><?php echo e($p['last_name']); ?></td>
+            <td><?php echo e($p['name_father']); ?></td>
+            <td><span class="badge text-bg-light border"><?php echo e($p['gender']); ?></span></td>
+            <td dir="ltr" class="text-end"><?php echo e($p['phone']); ?></td>
+            <td dir="ltr" class="text-end text-muted"><?php echo e($p['email']); ?></td>
+            <td class="text-center text-nowrap">
+              <button type="button" class="icon-btn edit-btn me-1" data-record="<?php echo e(json_encode($p, JSON_UNESCAPED_UNICODE)); ?>" onclick="openEditModal(JSON.parse(this.dataset.record))">
+                <i class="fa-solid fa-pen"></i>
+              </button>
+              <form method="POST" action="" class="d-inline">
+                <?php echo csrf_field(); ?>
+                <input type="hidden" name="action" value="delete_person">
+                <input type="hidden" name="id" value="<?php echo e($p['person_id']); ?>">
+                <button type="submit" class="icon-btn delete-btn" onclick="return confirm('آیا از حذف این شخص مطمئن هستید؟')">
+                  <i class="fa-solid fa-trash"></i>
+                </button>
+              </form>
+            </td>
+          </tr>
+        <?php endforeach; ?>
+      <?php else: ?>
+        <tr><td colspan="8" class="text-center text-muted py-4">هیچ شخصی ثبت نشده است.</td></tr>
+      <?php endif; ?>
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="modal-overlay" id="modal-overlay" onclick="closeEditModal()"></div>
+<div class="custom-modal" id="edit-modal">
+  <h5 class="fw-bold mb-3">ویرایش اطلاعات شخص</h5>
+  <form method="POST" action="">
+    <?php echo csrf_field(); ?>
+    <input type="hidden" name="action" value="edit_person">
+    <input type="hidden" name="id" id="edit-id">
+    <div class="mb-2"><label class="form-label">نام</label><input type="text" class="form-control" id="edit-first_name" name="first_name" required></div>
+    <div class="mb-2"><label class="form-label">نام خانوادگی</label><input type="text" class="form-control" id="edit-last_name" name="last_name" required></div>
+    <div class="mb-2"><label class="form-label">نام پدر</label><input type="text" class="form-control" id="edit-name_father" name="name_father" required></div>
+    <div class="mb-2">
+      <label class="form-label">جنسیت</label>
+      <select class="form-select" id="edit-gender" name="gender" required>
+        <option value="مرد">مرد</option>
+        <option value="زن">زن</option>
+      </select>
     </div>
+    <div class="mb-2"><label class="form-label">تلفن</label><input type="text" class="form-control" id="edit-phone" name="phone" required></div>
+    <div class="mb-3"><label class="form-label">ایمیل</label><input type="email" class="form-control" id="edit-email" name="email" required></div>
+    <div class="d-flex gap-2 justify-content-end">
+      <button type="button" class="btn btn-light" onclick="closeEditModal()">لغو</button>
+      <button type="submit" class="btn btn-primary">ذخیره تغییرات</button>
+    </div>
+  </form>
+</div>
 
-
-    <div class="footer">درست شده توسط eheano-0 برای درس پایگاه داده</div>
-
-    <script>
-        function openEditModal(person) {
-            document.getElementById('edit-id').value = person.person_id;
-            document.getElementById('edit-first_name').value = person.first_name;
-            document.getElementById('edit-last_name').value = person.last_name;
-            document.getElementById('edit-name_father').value = person.name_father;
-            document.getElementById('edit-gender').value = person.gender;
-            document.getElementById('edit-phone').value = person.phone;
-            document.getElementById('edit-email').value = person.email;
-
-            document.getElementById('edit-modal').classList.add('active');
-            document.getElementById('modal-overlay').classList.add('active');
-        }
-
-        function closeEditModal() {
-            document.getElementById('edit-modal').classList.remove('active');
-            document.getElementById('modal-overlay').classList.remove('active');
-        }
-
-    </script>
-
-</body>
-</html>
+<script>
+function openEditModal(p) {
+  document.getElementById('edit-id').value = p.person_id || '';
+  document.getElementById('edit-first_name').value = p.first_name || '';
+  document.getElementById('edit-last_name').value = p.last_name || '';
+  document.getElementById('edit-name_father').value = p.name_father || '';
+  document.getElementById('edit-gender').value = p.gender || 'مرد';
+  document.getElementById('edit-phone').value = p.phone || '';
+  document.getElementById('edit-email').value = p.email || '';
+  document.getElementById('edit-modal').classList.add('active');
+  document.getElementById('modal-overlay').classList.add('active');
+}
+</script>
+<?php render_page_end(); ?>
